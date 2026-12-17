@@ -1,0 +1,132 @@
+version: 2
+
+sources:
+  - name: metroeats
+    description: >
+      The five raw MetroEats tables, loaded into BigQuery from the project CSV
+      files. Only the staging models read them.
+    schema: final_project
+    tables:
+      - name: fp_orders
+        description: Order export, one row per item line (5,011 rows covering 2,600 orders).
+      - name: fp_customers
+        description: Customer master, one row per customer (200 rows).
+      - name: fp_restaurants
+        description: Restaurant master, one row per restaurant record (42 rows, two of them duplicates).
+      - name: fp_menu_items
+        description: Menu item master, one row per menu item (214 rows).
+      - name: fp_drivers
+        description: Driver master, one row per driver (30 rows).
+
+models:
+  - name: stg_orders
+    description: >
+      Cleaned order export, one row per raw item line. Payment method and
+      order status are standardized to lower-case codes, amounts are NUMERIC,
+      and NULL discount and tip values mean "not recorded".
+    columns:
+      - name: order_status
+        description: >
+          Standardized order status, the column that decides what counts as
+          revenue: every revenue query keeps delivered lines through
+          dim_order_profile. A value outside delivered and cancelled, such as
+          the spelling 'canceled', would form its own profile row that both
+          the delivered and the cancelled filters miss, so the 11.4%
+          cancellation rate from Milestone 2 Query 3 would be understated. A
+          NULL status would leave the line with no profile at all.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['delivered', 'cancelled']
+      - name: payment_method
+        description: >
+          Standardized payment method. Standardization folds PayPal into
+          paypal and Card into card. A new raw spelling such as 'apple pay'
+          would add a second Apple Pay row to dim_order_profile and split the
+          468 delivered Apple Pay orders, and their $3.18 average recorded tip
+          (Milestone 2 Query 5), across two labels.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['card', 'paypal', 'apple_pay']
+
+  - name: stg_customers
+    description: Cleaned customer master, one row per customer, without email or phone.
+    columns:
+      - name: customer_id
+        description: >
+          Natural key and the unique_key of snap_customers, which dbt requires
+          to be unique. int_customer_versions joins every snapshot version to
+          the current customer record, so a repeated customer_id would
+          duplicate each version of that customer. Every one of their order
+          lines would then match twice and count twice in revenue by state and
+          loyalty tier.
+        data_tests:
+          - unique
+          - not_null
+      - name: loyalty_tier
+        description: >
+          Type 2 check column of snap_customers. A stray value such as
+          'Platinum' would open a new customer version and create a fourth
+          group in tier comparisons. Milestone 2 Query 4 found only $2.08
+          between the highest and lowest average order values ($39.06 for
+          Silver against $36.98 for Bronze), so a few misfiled customers could
+          change which tier ranks first.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Bronze', 'Silver', 'Gold']
+
+  - name: stg_restaurants
+    description: Cleaned restaurant master, all 42 records, before duplicate records are merged.
+    columns:
+      - name: restaurant_id
+        description: >
+          Natural key, the unique_key of snap_restaurants and the input to the
+          duplicate-merge mapping, which joins the restaurant master to itself.
+          Two records with one restaurant_id would become four mapping rows, so
+          int_order_lines would copy each of that restaurant's lines four times
+          and quadruple its revenue and commission: Smoke Stack #3's $1,432.72
+          (Milestone 2 Query 2) would read as $5,730.88.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_menu_items
+    description: Cleaned menu item master, one row per menu item, including item 51, which never sold.
+    columns:
+      - name: item_id
+        description: >
+          Natural key that fct_order_lines uses to find dim_menu_item. A
+          repeated item_id would put two rows with the same key in
+          dim_menu_item, so every line of that item would match twice and its
+          revenue would count twice in revenue by menu category.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_drivers
+    description: Cleaned driver master, one row per driver.
+    columns:
+      - name: driver_id
+        description: >
+          Natural key and the unique_key of snap_drivers. int_driver_versions
+          joins every version to the current driver record, so a repeated
+          driver_id would duplicate each version of that driver and every
+          delivery would match twice: Emma Garcia's 110 deliveries (Milestone 2
+          Query 7) would read as 220.
+        data_tests:
+          - unique
+          - not_null
+      - name: status
+        description: >
+          Type 2 check column of snap_drivers. Workforce questions such as
+          Milestone 2 Query 7 split drivers into Active and Inactive. A third
+          value such as 'On leave' would open a version and leave that driver
+          out of both groups.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Active', 'Inactive']

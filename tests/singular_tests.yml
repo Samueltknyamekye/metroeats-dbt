@@ -1,0 +1,53 @@
+version: 2
+
+data_tests:
+  - name: assert_line_total_equals_unit_price_times_quantity
+    description: >
+      Business rule. Milestone 2 found that line_total equals unit_price x
+      quantity on every line, so the discount is never deducted inside it. If
+      MetroEats began netting discounts into line_total, this test would fail
+      and warn that gross revenue, and the commission calculated from it, had
+      silently become net revenue.
+
+  - name: assert_amounts_are_valid
+    description: >
+      Business rule. Quantity and unit price must be positive, and a recorded
+      discount or tip cannot be negative. A negative quantity would record a
+      refund as a sale with negative revenue, silently lowering its
+      restaurant's delivered revenue and commission. A negative tip would
+      lower the tip averages by payment method ($3.03 to $3.18 in Milestone 2
+      Query 5) that MetroEats would use to judge driver earnings.
+
+  - name: assert_type2_single_current_version
+    description: >
+      Each customer, driver and restaurant must have exactly one current
+      version. Two current versions would count one customer twice in a
+      current-customer report, such as the count of Bronze customers (64 in
+      fp_customers), and none would drop the customer from it. A broken
+      snapshot or versioning model fails here before any fact row joins to the
+      wrong version.
+
+  - name: assert_type2_versions_are_contiguous
+    description: >
+      The facts find a dimension version with order_date BETWEEN
+      effective_date AND expiration_date. Overlapping versions would match one
+      order to two versions, a fan-out that doubles its revenue; a gap would
+      match it to none, leaving a NULL key and lost revenue. This test names
+      the exact customer, driver or restaurant before either failure reaches
+      the facts.
+
+  - name: assert_order_and_line_facts_reconcile
+    description: >
+      fct_orders and fct_order_lines must describe the same 2,600 orders with
+      the same lines. If deduplication or a filter reached one fact and not the
+      other, lines per order from fct_orders would disagree with the line rows
+      behind every revenue figure, and an analysis relating tip to order size
+      would pair tips with the wrong number of lines.
+
+  - name: assert_merged_restaurants_have_no_orders
+    description: >
+      Guards the duplicate-merge rule in int_restaurants_deduplicated.
+      Restaurants 41 and 42 have no orders, so merging them into 1 and 2 moves
+      no revenue. If a future record matched another restaurant's name and
+      city while holding orders, this test would fail before those orders were
+      silently credited to a different restaurant.

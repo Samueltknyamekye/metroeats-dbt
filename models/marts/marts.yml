@@ -1,0 +1,231 @@
+version: 2
+
+models:
+  - name: dim_customer
+    description: Customer dimension, one row per customer version (Type 2 on geography and loyalty tier).
+    columns:
+      - name: customer_key
+        description: >
+          Surrogate primary key, one per customer version. Both fact tables
+          join on it, so a repeated key would match each of that version's
+          order lines twice and inflate revenue by state and loyalty tier. A
+          NULL key would leave the version unreachable from the facts.
+        data_tests:
+          - unique
+          - not_null
+      - name: is_current
+        description: >
+          'Y' for the current version, 'N' for expired ones. Reports of the
+          current customer base filter is_current = 'Y'. A value such as 'TRUE',
+          or a NULL from a changed expression, would drop those customers, so a
+          count of current Bronze customers (64 in fp_customers) would come up
+          short.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N']
+
+  - name: dim_driver
+    description: Driver dimension, one row per driver version (Type 2 on vehicle, region and status).
+    columns:
+      - name: driver_key
+        description: >
+          Surrogate primary key, one per driver version. A repeated key would
+          count each of that driver's deliveries twice in deliveries per driver
+          and per region.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_restaurant
+    description: Restaurant dimension, one row per version of each of the 40 surviving restaurants (Type 2 on commission rate and active flag).
+    columns:
+      - name: restaurant_key
+        description: >
+          Surrogate primary key, one per restaurant version. A repeated key
+          would double that restaurant's revenue and the commission calculated
+          from it at the version's rate.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_menu_item
+    description: Menu item dimension, one row per menu item (Type 1), with the restaurant's name and cuisine flattened in.
+    columns:
+      - name: menu_item_key
+        description: >
+          Surrogate primary key, one per menu item. A repeated key would count
+          the item's lines twice in revenue and discount by menu category.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_date
+    description: Date dimension, one row per calendar day of every year that holds an order.
+    columns:
+      - name: date_key
+        description: >
+          YYYYMMDD primary key. A repeated date_key would double every line
+          placed on that day in the monthly revenue trend.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_order_profile
+    description: Junk dimension, one row per observed combination of payment method and order status.
+    columns:
+      - name: order_profile_key
+        description: >
+          Surrogate primary key, one per combination. A repeated key would
+          duplicate every line with that combination, doubling delivered
+          revenue for that payment method.
+        data_tests:
+          - unique
+          - not_null
+
+  - name: fct_order_lines
+    description: Order line fact, one row per item line on a customer order.
+    columns:
+      - name: order_line_key
+        description: >
+          Primary key, one per order line (order_id and line_number). A
+          repeated key means a line was loaded twice, the failure that the
+          three export copies would have caused: each copy adds its line_total
+          to delivered revenue again.
+        data_tests:
+          - unique
+          - not_null
+      - name: date_key
+        description: >
+          Foreign key to dim_date. A NULL or unmatched key means the order date
+          fell outside the calendar, so those lines would vanish from every
+          monthly trend, starting with the last orders on 4 February 2025.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_key
+        description: >
+          Foreign key to the customer version in effect on the order date. A
+          NULL means no version covered that date; a key missing from
+          dim_customer means the fact was built against stale dimension rows.
+          Either way, an INNER JOIN to dim_customer would silently drop those
+          lines from revenue by state and tier.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+      - name: restaurant_key
+        description: >
+          Foreign key to the restaurant version in effect on the order date.
+          Commission is calculated at that version's rate, so a missing key
+          would drop the line from commission earned, not only from revenue.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_restaurant')
+                field: restaurant_key
+      - name: menu_item_key
+        description: >
+          Foreign key to dim_menu_item. A missing key would drop the line from
+          revenue and discount by menu category.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_menu_item')
+                field: menu_item_key
+      - name: driver_key
+        description: >
+          Foreign key to the driver version in effect on the order date. A
+          missing key would drop the line from deliveries per driver and per
+          region.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_driver')
+                field: driver_key
+      - name: order_profile_key
+        description: >
+          Foreign key to dim_order_profile. Revenue queries keep delivered
+          lines by filtering this dimension, so a line without a profile would
+          fall out of delivered revenue and the cancellation count alike.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_order_profile')
+                field: order_profile_key
+
+  - name: fct_orders
+    description: Order fact, one row per customer order, holding the order-level tip.
+    columns:
+      - name: order_id
+        description: >
+          Primary key and degenerate dimension at order grain. A repeated order
+          would add its tip twice, pushing the tip total counted once per order
+          (5,831.50) toward the 11,233.00 produced by summing it on every line
+          (Milestone 2, check B3).
+        data_tests:
+          - unique
+          - not_null
+      - name: date_key
+        description: Foreign key to dim_date; a missing key would drop the order from order counts by month.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_key
+        description: >
+          Foreign key to the customer version in effect on the order date. A
+          missing key would drop the order from reorder gaps and order counts
+          by loyalty tier.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+      - name: restaurant_key
+        description: >
+          Foreign key to the restaurant version in effect on the order date.
+          Order counts and cancellation rates by cuisine are measured on this
+          fact, so a missing key would drop the order from them; Milestone 2
+          Query 3 measured Vegan's rate at 13.1% (55 of 421 orders).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_restaurant')
+                field: restaurant_key
+      - name: driver_key
+        description: >
+          Foreign key to the driver version in effect on the order date. Tips
+          go to drivers, so a missing key would drop the order's tip from tip
+          totals per driver.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_driver')
+                field: driver_key
+      - name: order_profile_key
+        description: >
+          Foreign key to dim_order_profile. Tip by payment method (Milestone 2
+          Query 5) depends on it, so a missing key would drop the order's tip
+          from every payment method.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_order_profile')
+                field: order_profile_key

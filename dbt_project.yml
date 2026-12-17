@@ -1,0 +1,24 @@
+name: metroeats
+version: "1.0.0"
+config-version: 2
+profile: default
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+
+clean-targets:
+  - target
+  - dbt_packages
+
+# Staging and intermediate models are views: they are cheap to rebuild and
+# always reflect the current source. Marts are tables, so the star schema is
+# stored once and every analytical query reads it without recomputing joins.
+models:
+  metroeats:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table

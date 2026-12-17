@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_order_lines
+    description: >
+      One row per genuine order line: export copies removed, a stable
+      line_number assigned, orders mapped to the surviving restaurant record,
+      and quantities above the Tukey fence flagged.
+  - name: int_orders
+    description: >
+      One row per order, rolled up from int_order_lines, carrying tip_amount
+      at the grain where MetroEats records it.
+  - name: int_restaurants_deduplicated
+    description: >
+      One row per source restaurant record, mapped to its surviving record
+      (41 to 1 and 42 to 2), with the survivor's descriptive attributes.
+  - name: int_restaurant_versions
+    description: Type 2 versions of each surviving restaurant, with effective dating.
+  - name: int_customer_versions
+    description: Type 2 versions of each customer, with effective dating.
+  - name: int_driver_versions
+    description: Type 2 versions of each driver, with effective dating.
+  - name: int_menu_items
+    description: >
+      One row per menu item with its restaurant's name and cuisine flattened
+      in, so dim_menu_item needs no join to dim_restaurant.
