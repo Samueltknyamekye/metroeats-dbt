@@ -90,9 +90,13 @@ models:
       - name: order_line_key
         description: >
           Primary key, one per order line (order_id and line_number). A
-          repeated key means a line was loaded twice, the failure that the
-          three export copies would have caused: each copy adds its line_total
-          to delivered revenue again.
+          repeated key means a dimension join fanned out after the lines were
+          numbered, for example two customer versions both covering the order
+          date, so the same line appears twice and its line_total is counted
+          twice in delivered revenue. This test cannot catch an export copy:
+          line_number numbers the rows of each order, so a copy that survived
+          would receive its own line_number and its own key.
+          assert_no_export_copies guards against the copies instead.
         data_tests:
           - unique
           - not_null

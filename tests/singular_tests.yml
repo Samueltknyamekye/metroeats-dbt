@@ -51,3 +51,14 @@ data_tests:
       no revenue. If a future record matched another restaurant's name and
       city while holding orders, this test would fail before those orders were
       silently credited to a different restaurant.
+
+  - name: assert_no_export_copies
+    description: >
+      Business rule. An export copy repeats a line with the same item,
+      quantity and discount, while the 20 genuine repeat purchases in the
+      export differ in quantity or discount. If the DISTINCT in
+      int_order_lines were removed, each copy would receive its own
+      line_number and order_line_key, so the unique test on order_line_key
+      would still pass. This test fails instead, before two of the three
+      copies add $33.09 to delivered revenue ($14.70 in January 2024 and
+      $18.39 in December 2024).
